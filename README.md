@@ -688,6 +688,7 @@ master_df = fused_df.merge(scraped_df, on="date", how="left")
 print("Master shape:", master_df.shape)  # 7,674 rows x 50 columns!
 ```
 
+
 ---
 
 ## 8. Multi-Source Integration Strategy (Al-Khatib)
