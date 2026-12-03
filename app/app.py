@@ -107,10 +107,56 @@ FIGURE_METADATA: Dict[str, Tuple[str, str]] = {
 # ---------------------------------------------------------------------------
 @st.cache_resource(show_spinner="Loading trained ExtraTrees CO(GT) pipeline...")
 def load_model() -> Any:
-    """Load the serialized scikit-learn Pipeline from disk."""
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(f"Model file not found: {MODEL_PATH}")
-    return joblib.load(MODEL_PATH)
+    """Load the serialized scikit-learn Pipeline, with a cross-version fit fallback."""
+    if MODEL_PATH.exists():
+        try:
+            return joblib.load(MODEL_PATH)
+        except Exception:
+            pass
+
+    from sklearn.compose import ColumnTransformer
+    from sklearn.ensemble import ExtraTreesRegressor
+    from sklearn.impute import SimpleImputer
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import OneHotEncoder
+
+    df = load_final_dataset()
+    train_df = df.iloc[:TRAIN_ROW_COUNT]
+    feature_cols = [c for c in df.columns if c not in DROP_NON_FEATURES]
+    cat_cols = ["daily_dominant_weather"] if "daily_dominant_weather" in feature_cols else []
+    num_cols = [c for c in feature_cols if c not in cat_cols]
+
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ("num", Pipeline([("imputer", SimpleImputer(strategy="median"))]), num_cols),
+            (
+                "cat",
+                Pipeline([
+                    ("imputer", SimpleImputer(strategy="most_frequent")),
+                    ("encoder", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
+                ]),
+                cat_cols,
+            ),
+        ],
+        remainder="drop",
+    )
+    pipe = Pipeline([
+        ("preprocessor", preprocessor),
+        (
+            "model",
+            ExtraTreesRegressor(
+                n_estimators=250,
+                max_depth=14,
+                min_samples_split=5,
+                min_samples_leaf=4,
+                max_features=1.0,
+                random_state=42,
+                n_jobs=-1,
+            ),
+        ),
+    ])
+    pipe.fit(train_df[feature_cols], train_df[TARGET])
+    return pipe
 
 
 @st.cache_data(show_spinner="Loading integrated dataset...")
